@@ -1,0 +1,54 @@
+name: Cleanup · Storage
+
+# Weekly: delete all Actions artifacts and caches, and trim container package versions.
+# Needs secret CLEANUP_TOKEN: PAT (classic) with repo, read:packages, delete:packages.
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+    inputs:
+      keep_versions:
+        description: "Container versions to keep per package (plus anything tagged latest)"
+        default: "10"
+      dry_run:
+        description: "Only report what would be deleted"
+        type: boolean
+        default: false
+
+permissions: {}
+
+env:
+  GH_TOKEN: ${{ secrets.CLEANUP_TOKEN }}
+  ORG: ${{ github.repository_owner }}
+  KEEP: ${{ inputs.keep_versions || '10' }}
+  DRY: ${{ inputs.dry_run && 'true' || 'false' }}
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Artifacts and caches
+        run: |
+          rm_all() { # $1 repo, $2 kind (artifacts|caches), $3 jq path
+            gh api --paginate "repos/$ORG/$1/actions/$2?per_page=100" -q "$3" | while read -r id; do
+              [ "$DRY" = true ] && echo "would delete $1 $2 $id" || gh api -X DELETE "repos/$ORG/$1/actions/$2/$id" >/dev/null || true
+            done
+          }
+          for r in $(gh repo list "$ORG" --limit 200 --json name -q '.[].name'); do
+            # twice: deleting while paginating skips entries
+            for _ in 1 2; do
+              rm_all "$r" artifacts '.artifacts[].id'
+              rm_all "$r" caches '.actions_caches[].id'
+            done
+          done
+      - name: Container package versions
+        run: |
+          gh api --paginate "orgs/$ORG/packages?package_type=container&per_page=100" -q '.[].name' | while read -r name; do
+            enc=${name//\//%2F}
+            gh api --paginate "orgs/$ORG/packages/container/$enc/versions?per_page=100" \
+              -q '.[]|[.created_at,.id,(.metadata.container.tags // [] | join(","))]|@tsv' \
+              | sort -r | tail -n +"$((KEEP + 1))" \
+              | awk -F'\t' '$3 !~ /(^|,)latest(,|$)/ {print $2}' | while read -r id; do
+                [ "$DRY" = true ] && echo "would delete $name $id" || gh api -X DELETE "orgs/$ORG/packages/container/$enc/versions/$id" >/dev/null || true
+              done
+          done
