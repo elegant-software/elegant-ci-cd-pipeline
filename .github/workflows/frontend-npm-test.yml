@@ -114,6 +114,8 @@ jobs:
 
       - name: Upload test artifacts
         if: always()
+        # A full storage quota must not fail a run whose tests passed.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: frontend-test-results

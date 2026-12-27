@@ -110,6 +110,8 @@ jobs:
 
       - name: Upload unit test artifacts
         if: always()
+        # A full storage quota must not fail a run whose tests passed.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: unit-test-results
@@ -187,6 +189,8 @@ jobs:
 
       - name: Upload integration test artifacts
         if: always()
+        # A full storage quota must not fail a run whose tests passed.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: integration-test-results
@@ -277,6 +281,8 @@ jobs:
 
       - name: Upload contract test artifacts
         if: always() && steps.detect_contract.outputs.found == 'true'
+        # A full storage quota must not fail a run whose tests passed.
+        continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
           name: contract-test-results
